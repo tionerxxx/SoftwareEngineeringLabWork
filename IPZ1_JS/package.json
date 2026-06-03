@@ -1,0 +1,22 @@
+{
+  "name": "ipz1_js",
+  "version": "1.0.0",
+  "description": "Job Portal Testing Project",
+  "main": "app.js",
+  "scripts": {
+    "test": "jest --verbose"
+  },
+  "type": "commonjs",
+  "devDependencies": {
+    "jest": "^29.0.0",
+    "supertest": "^6.3.0",
+    "eslint": "^10.2.1"
+  },
+  "dependencies": {
+    "mysql2": "^3.22.2"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "verbose": true
+  }
+}

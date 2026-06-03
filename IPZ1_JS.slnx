@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/tests/">
+    <File Path="integration.test.js" />
+    <File Path="unit.test.js" />
+  </Folder>
+  <Project Path="IPZ1_JS/IPZ1_JS.esproj">
+    <Build />
+    <Deploy />
+  </Project>
+</Solution>

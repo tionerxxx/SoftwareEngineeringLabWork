@@ -1,0 +1,7 @@
+node_modules/
+.jest-cache/
+.vs/
+.vscode/
+obj/
+bin/
+*.log

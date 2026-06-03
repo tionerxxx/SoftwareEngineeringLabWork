@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <title>Job Portal - MVC Fix</title>
+    <style>
+    body {
+        font-family: 'Segoe UI', sans-serif;
+        max-width: 800px;
+        margin: 0 auto;
+        background: #f0f2f5;
+        padding: 20px;
+        }
+
+    .card {
+        background: white;
+        padding: 20px;
+        margin: 15px 0;
+        border-radius: 10px;
+        border-left: 6px solid #007bff;
+        box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+    .notify {
+        background: #fff3cd;
+        padding: 15px;
+        border: 1px solid #ffeeba;
+        margin-bottom: 20px;
+        border-radius: 8px;
+        color: #856404;
+        }
+    .section {
+        background: white;
+        padding: 20px;
+        border-radius: 10px;
+        margin-bottom: 20px;
+        }
+    input, textarea, button {
+        width: 100%;
+        margin: 8px 0;
+        padding: 12px;
+        box-sizing: border-box;
+        border-radius: 6px;
+        border: 1px solid #ddd;
+        }
+    button {
+        cursor: pointer;
+        background: #007bff;
+        color: white;
+        border: none;
+        font-weight: bold;
+        }
+    .btn-apply {
+        background: #28a745;
+        width: auto;
+        padding: 8px 20px;
+        }
+    .modal {
+        display: none;
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        background: white;
+        padding: 25px;
+        border-radius: 12px;
+        box-shadow: 0 0 30px rgba(0,0,0,0.3);
+        z-index: 1000;
+        width: 320px
+        }
+    .overlay {
+        display: none;
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(0,0,0,0.5);
+        z-index: 999;
+        }
+    </style>
+</head>
+<body>
+    <h1>Портал вакансій</h1>
+
+    <div id="authSection" class="section">
+        <input id="loginInput" placeholder="Логін">
+        <input id="passInput" type="password" placeholder="Пароль">
+        <button id="loginBtn">Увійти</button>
+    </div>
+
+    <div id="userUI" style="display:none">
+        <div class="section">
+            <p>Вітаємо, <b id="uNameDisplay"></b>! <button onclick="location.reload()" style="width:auto; padding: 5px 15px; background: #dc3545;">Вийти</button></p>
+        </div>
+        <div id="notifs" class="notify" style="display:none">
+            <h4>Нові відгуки на ваші вакансії:</h4>
+            <div id="nList"></div>
+        </div>
+        <div class="section">
+            <h3>Створити вакансію</h3>
+            <input id="jobTitle" placeholder="Назва вакансії">
+            <input id="jobComp" placeholder="Компанія">
+            <input id="jobSalary" placeholder="Зарплата ($)">
+            <textarea id="jobDesc" placeholder="Опис"></textarea>
+            <button id="postJobBtn">Опублікувати</button>
+        </div>
+    </div>
+
+    <h2>Вакансії</h2>
+    <div id="jobsList"></div>
+
+    <div id="overlay" class="overlay"></div>
+    <div id="applyModal" class="modal">
+        <h3>Ваші контакти</h3>
+        <input id="appFullName" placeholder="ПІБ">
+        <input id="appPhone" placeholder="Телефон">
+        <input id="appEmail" placeholder="Email">
+        <button id="submitApplyBtn" style="background: #28a745;">Надіслати дані</button>
+        <button id="cancelApplyBtn" style="background: #6c757d; margin-top: 5px;">Скасувати</button>
+    </div>
+
+    <script>
+    const getEl = (id) => document.getElementById(id);
+    const getVal = (id) => {
+        const el = document.getElementById(id);
+        if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+            return el.value;
+        }
+        return "";
+    };
+
+    // 1. MODEL
+    const Model = {
+        curId: null, 
+        token: null, 
+        selectedVacId: null,
+
+        async login(username, password) {
+            const res = await fetch('/api/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, password })
+            });
+            const result = await res.json();
+
+            if (res.ok) {
+                this.token = result.token;
+                this.curId = result.user.id;
+            }
+            return { ok: res.ok, data: result };
+        },
+
+        async getVacancies() {
+            const res = await fetch('/api/vacancies');
+            return await res.json();
+        },
+
+        async getNotifications() {
+            if (!this.curId || !this.token) return [];
+            const res = await fetch('/api/my-notifications/' + this.curId, {
+                headers: { 'Authorization': this.token }
+            });
+            return await res.json();
+        },
+
+        async apply(formData) {
+            const res = await fetch('/api/applications', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': this.token
+                },
+                body: JSON.stringify({ ...formData, vacancy_id: this.selectedVacId })
+            });
+            return { ok: res.ok, data: await res.json() };
+        },
+
+        async createJob(jobData) {
+            const res = await fetch('/api/vacancies', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': this.token
+                },
+                body: JSON.stringify({ ...jobData, authorId: this.curId })
+            });
+            return res.ok;
+        }
+    };
+
+    // 2. VIEW
+    const View = {
+        renderVacancies(vacancies) {
+            const list = getEl('jobsList');
+            if (!list) return;
+            list.innerHTML = vacancies.map(j => `
+                <div class="card">
+                    <h3>${j.title}</h3>
+                    <p><b>${j.company}</b> | $${j.salary_min}</p>
+                    <p>${j.description || ''}</p>
+                    <button class="btn-apply" onclick="Controller.handleOpenApply(${j.id})">Відгукнутись</button>
+                </div>
+            `).join('');
+        },
+
+        renderNotifications(notifications) {
+            const nBlock = getEl('notifs');
+            const nList = getEl('nList');
+            if (!nBlock || !nList) return;
+
+            if (notifications && notifications.length > 0) {
+                nBlock.style.display = 'block';
+                nList.innerHTML = notifications.map(n => `
+                    <div style="border-bottom: 1px solid #ddd; padding: 10px 0; margin-bottom: 5px;">
+                        <p>Вакансія: <b>"${n.title}"</b></p>
+                        <p>Кандидат: <b>${n.full_name || 'Не вказано'}</b> (@${n.login})</p>
+                        <p style="color: #555; font-size: 0.9em;">Тел: ${n.phone || '—'} | ✉️ Email: ${n.email || '—'}</p>
+                    </div>
+                `).join('');
+            } else {
+                nBlock.style.display = 'none';
+            }
+        },
+
+        showUserUI(username) {
+            const auth = getEl('authSection');
+            const ui = getEl('userUI');
+            const name = getEl('uNameDisplay');
+            if (auth) auth.style.display = 'none';
+            if (ui) ui.style.display = 'block';
+            if (name) name.innerText = username;
+        },
+
+        toggleModal(visible) {
+            const m = getEl('applyModal');
+            const o = getEl('overlay');
+            const display = visible ? 'block' : 'none';
+            if (m) m.style.display = display;
+            if (o) o.style.display = display;
+        }
+    };
+
+    // 3.CONTROLLER
+    const Controller = {
+        async init() {
+            const vacancies = await Model.getVacancies();
+            View.renderVacancies(vacancies);
+
+            // Кнопки и события с проверкой на null
+            const loginBtn = getEl('loginBtn');
+            if (loginBtn) loginBtn.onclick = () => this.handleLogin();
+
+            const postJobBtn = getEl('postJobBtn');
+            if (postJobBtn) postJobBtn.onclick = () => this.handleAddJob();
+
+            const submitApplyBtn = getEl('submitApplyBtn');
+            if (submitApplyBtn) submitApplyBtn.onclick = () => this.handleSubmitApply();
+
+            const cancelApplyBtn = getEl('cancelApplyBtn');
+            if (cancelApplyBtn) cancelApplyBtn.onclick = () => View.toggleModal(false);
+
+            const overlay = getEl('overlay');
+            if (overlay) overlay.onclick = () => View.toggleModal(false);
+        },
+
+        async handleLogin() {
+            const res = await Model.login(getVal('loginInput'), getVal('passInput'));
+            if (res.ok) {
+                View.showUserUI(res.data.user.username); 
+                this.startPolling(); 
+            } else {
+                alert(res.data.error || "Ошибка входа");
+            }
+
+            const pass = getVal('passInput');
+            if (pass.length < 6) {
+                                return alert("Пароль занадто короткий (мін. 6 символів)");
+            }
+        },
+
+        startPolling() {
+            this.refreshNotifications();
+            setInterval(() => {
+                this.refreshNotifications();
+            }, 5000);
+        },
+
+        async refreshNotifications() {
+            const data = await Model.getNotifications();
+            View.renderNotifications(data);
+        },
+
+        handleOpenApply(vId) {
+            if (!Model.token) return alert("Спочатку увійдіть!");
+            Model.selectedVacId = vId;
+            View.toggleModal(true);
+        },
+
+        async handleSubmitApply() {
+            const formData = {
+                full_name: getVal('appFullName'),
+                phone: getVal('appPhone'),
+                email: getVal('appEmail')
+            };
+
+            if (!formData.full_name || !formData.phone || !formData.email) {
+                return alert("Заповніть всі поля!");
+            }
+
+            const res = await Model.apply(formData);
+            if (res.ok) {
+                alert(res.data.message);
+                View.toggleModal(false);
+            } else {
+                alert(res.data.error);
+            }
+        },
+
+        async handleAddJob() {
+            const data = {
+                title: getVal('jobTitle'),
+                company_name: getVal('jobComp'),
+                salary: getVal('jobSalary'),
+                description: getVal('jobDesc')
+            };
+
+            if (await Model.createJob(data)) {
+                alert("Вакансію створено!");
+                location.reload();
+            }
+        }
+    };
+
+    Controller.init();
+    </script>
+</body>
+</html>
